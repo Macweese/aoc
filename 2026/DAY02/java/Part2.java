@@ -20,25 +20,18 @@ package DAY02.java;
 
 /**
  * Day 2, Part 2:
- * total distance after greedily rearranging the program so each step moves as
- * far as possible
+ * closed-form telescoping distance 6*N - max((6 - c) % 6) with SWAR short-circuit
  */
 public class Part2
 {
 
-	private static final int N = 6;
-	// ASCII -> color index; -1 for other, whitespace, newline etc
-	private static final byte[] IDX = new byte[128];
+	private static final java.lang.invoke.VarHandle LONG_LE =
+		java.lang.invoke.MethodHandles.byteArrayViewVarHandle(
+			long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
 
-	static
-	{
-		java.util.Arrays.fill(IDX, (byte) -1);
-		final String colours = "roygbv";
-		for (int i = 0; i < N; i++)
-		{
-			IDX[colours.charAt(i)] = (byte) i;
-		}
-	}
+	// 4-bit packed penalty ((6 - c) % 6) keyed by (b & 0x1C):
+	// b(0)->2, g(4)->3, o(12)->5, r(16)->0, v(20)->1, y(24)->4
+	private static final int PENALTY_LUT = 0x04105032;
 
 	static void main(String[] args) throws java.io.IOException
 	{
@@ -53,37 +46,51 @@ public class Part2
 		IO.println(solve(in));
 	}
 
+	private static boolean hasByte(long w, long pattern)
+	{
+		final long x = w ^ pattern;
+		return ((x - 0x0101010101010101L) & ~x & 0x8080808080808080L) != 0;
+	}
+
 	private static long solve(byte[] in)
 	{
-		final int[] cnt = new int[N];
-		int rem = 0;
-		for (byte b : in)
+		int len = in.length;
+		while (len > 0 && in[len - 1] <= ' ')
 		{
-			final int c = b >= 0 ? IDX[b] : -1;
-			if (c >= 0)
+			len--;
+		}
+
+		int maxPen = 0;
+		int i = 0;
+
+		for (; i <= len - 8; i += 8)
+		{
+			final long w = (long) LONG_LE.get(in, i);
+			if (hasByte(w, 0x6F6F6F6F6F6F6F6FL)) // 'o' (max penalty = 5)
 			{
-				cnt[c]++;
-				rem++;
+				return 6L * len - 5;
+			}
+
+			if (maxPen < 4 && hasByte(w, 0x7979797979797979L)) maxPen = 4; // 'y'
+			if (maxPen < 3 && hasByte(w, 0x6767676767676767L)) maxPen = 3; // 'g'
+			if (maxPen < 2 && hasByte(w, 0x6262626262626262L)) maxPen = 2; // 'b'
+			if (maxPen < 1 && hasByte(w, 0x7676767676767676L)) maxPen = 1; // 'v'
+		}
+
+		for (; i < len; i++)
+		{
+			final int b = in[i];
+			if (b == 'o')
+			{
+				return 6L * len - 5;
+			}
+			final int p = (PENALTY_LUT >>> (b & 0x1C)) & 7;
+			if (p > maxPen)
+			{
+				maxPen = p;
 			}
 		}
 
-		long res = 0;
-		int pos = 0;
-		while (rem > 0)
-		{
-			int k = 0;
-			int c = pos;
-			while (cnt[c] == 0)
-			{
-				k++;
-				c = c == 0 ? N - 1 : c - 1;
-			}
-			final int run = cnt[c];
-			res += (long) (N - k) + (long) N * (run - 1);
-			rem -= run;
-			cnt[c] = 0;
-			pos = c;
-		}
-		return res;
+		return 6L * len - maxPen;
 	}
 }
